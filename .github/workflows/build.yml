@@ -65,6 +65,7 @@ jobs:
           import android.animation.PropertyValuesHolder
           import android.content.Context
           import android.graphics.drawable.GradientDrawable
+          import android.util.TypedValue
           import android.view.Gravity
           import android.view.MotionEvent
           import android.view.View
@@ -103,7 +104,7 @@ jobs:
                   }
                   pill.background = GradientDrawable(
                       GradientDrawable.Orientation.TOP_BOTTOM,
-                      intArrayOf(0x66FFFFFF, 0x26FFFFFF)
+                      intArrayOf(0x70FFFFFF, 0x30FFFFFF)
                   ).apply {
                       cornerRadius = dp(25).toFloat()
                       setStroke(dp(1), 0x99FFFFFF.toInt())
@@ -128,10 +129,12 @@ jobs:
                       cell.addView(iv, LinearLayout.LayoutParams(dp(22), dp(22)))
                       val tv = TextView(ctx)
                       tv.text = label
-                      tv.textSize = 10.5f
+                      tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f)
                       tv.setTextColor(0xFFFFFFFF.toInt())
+                      tv.gravity = Gravity.CENTER
+                      tv.maxLines = 1
                       tv.setPadding(0, dp(2), 0, 0)
-                      cell.addView(tv)
+                      cell.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                       row.addView(cell, LinearLayout.LayoutParams(0, MP, 1f))
                       cells.add(cell)
                   }
@@ -150,14 +153,24 @@ jobs:
                   }
               }
 
-              override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-                  super.onSizeChanged(w, h, ow, oh)
+              override fun onMeasure(ws: Int, hs: Int) {
+                  val w = View.MeasureSpec.getSize(ws)
+                  val h = View.MeasureSpec.getSize(hs)
                   tabW = (w - 2 * pad) / cells.size.toFloat()
-                  val lp = FrameLayout.LayoutParams(tabW.toInt(), h - 2 * pad)
+                  val lp = pill.layoutParams as FrameLayout.LayoutParams
+                  lp.width = tabW.toInt()
+                  lp.height = h - 2 * pad
                   lp.leftMargin = pad
                   lp.topMargin = pad
-                  pill.layoutParams = lp
-                  pill.translationX = current * tabW
+                  super.onMeasure(ws, hs)
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+                  super.onSizeChanged(w, h, ow, oh)
+                  if (!dragging) {
+                      pill.animate().cancel()
+                      pill.translationX = current * tabW
+                  }
               }
 
               override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
@@ -226,6 +239,7 @@ jobs:
 
           import android.app.Activity
           import android.content.ContentUris
+          import android.content.Context
           import android.content.ContentValues
           import android.content.Intent
           import android.graphics.Bitmap
@@ -240,6 +254,7 @@ jobs:
           import android.os.Environment
           import android.provider.DocumentsContract
           import android.provider.MediaStore
+          import android.util.TypedValue
           import android.view.Gravity
           import android.view.View
           import android.view.ViewGroup
@@ -259,6 +274,15 @@ jobs:
           private const val MP = ViewGroup.LayoutParams.MATCH_PARENT
           private const val WC = ViewGroup.LayoutParams.WRAP_CONTENT
 
+          /** Kotak yang selalu persegi, ukurannya mengikuti lebar kolom (bebas DPI). */
+          class SquareFrame(ctx: Context) : FrameLayout(ctx) {
+              override fun onMeasure(ws: Int, hs: Int) {
+                  val w = View.MeasureSpec.getSize(ws)
+                  val s = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
+                  super.onMeasure(s, s)
+              }
+          }
+
           class Item(val uri: Uri, val video: Boolean, val saved: Boolean, val name: String, val mime: String)
 
           class MainActivity : Activity() {
@@ -274,7 +298,6 @@ jobs:
               private var pending = 0
               private var dirN = 1
               private var hasFolder = false
-              private var tileSize = 0
               private var chosen: Item? = null
 
               private lateinit var grid: GridView
@@ -305,8 +328,6 @@ jobs:
                   window.statusBarColor = Color.TRANSPARENT
                   window.navigationBarColor = Color.TRANSPARENT
 
-                  tileSize = (resources.displayMetrics.widthPixels - dp(28) - dp(16)) / 3
-
                   val root = FrameLayout(this)
                   root.clipChildren = false
                   root.clipToPadding = false
@@ -323,7 +344,7 @@ jobs:
                   header.setPadding(dp(18), dp(20), dp(18), dp(4))
                   val title = TextView(this)
                   title.text = "Status Saver"
-                  title.textSize = 30f
+                  title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 30f)
                   title.setTextColor(Color.WHITE)
                   title.typeface = android.graphics.Typeface.DEFAULT_BOLD
                   header.addView(title, LinearLayout.LayoutParams(0, WC, 1f))
@@ -332,7 +353,7 @@ jobs:
                   col.addView(header)
 
                   chip = TextView(this)
-                  chip.textSize = 12.5f
+                  chip.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
                   chip.setTextColor(Color.WHITE)
                   chip.setPadding(dp(12), dp(6), dp(12), dp(6))
                   chip.background = glass(14)
@@ -342,7 +363,9 @@ jobs:
 
                   // Grid
                   grid = GridView(this)
-                  grid.numColumns = 3
+                  grid.numColumns = GridView.AUTO_FIT
+                  grid.columnWidth = dp(100)
+                  grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
                   grid.horizontalSpacing = dp(8)
                   grid.verticalSpacing = dp(8)
                   grid.setPadding(dp(14), dp(10), dp(14), dp(110))
@@ -370,13 +393,14 @@ jobs:
                       )
                   )
                   bar.onSelect = { i, d -> switchTab(i, d) }
-                  val barLp = FrameLayout.LayoutParams(MP, dp(64), Gravity.BOTTOM)
-                  barLp.setMargins(dp(18), 0, dp(18), dp(22))
+                  val barW = minOf(resources.displayMetrics.widthPixels - dp(36), dp(420))
+                  val barLp = FrameLayout.LayoutParams(barW, dp(64), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                  barLp.bottomMargin = dp(22)
                   root.addView(bar, barLp)
 
                   // Toast kaca
                   toast = TextView(this)
-                  toast.textSize = 12.5f
+                  toast.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
                   toast.setTextColor(Color.WHITE)
                   toast.setPadding(dp(18), dp(10), dp(18), dp(10))
                   toast.background = glass(20, 0x55FFFFFF, 0x22FFFFFF)
@@ -434,7 +458,7 @@ jobs:
               private fun sheetButton(label: String, onClick: () -> Unit): TextView {
                   val tv = TextView(this)
                   tv.text = label
-                  tv.textSize = 16f
+                  tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
                   tv.setTextColor(Color.WHITE)
                   tv.gravity = Gravity.CENTER
                   tv.setPadding(0, dp(16), 0, dp(16))
@@ -443,8 +467,8 @@ jobs:
               }
 
               private fun makeTile(): FrameLayout {
-                  val tile = FrameLayout(this)
-                  tile.layoutParams = AbsListView.LayoutParams(tileSize, tileSize)
+                  val tile = SquareFrame(this)
+                  tile.layoutParams = AbsListView.LayoutParams(MP, WC)
                   tile.setBackgroundColor(0xFF2A2A2E.toInt())
                   tile.clipToOutline = true
                   tile.outlineProvider = object : ViewOutlineProvider() {
