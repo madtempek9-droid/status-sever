@@ -134,7 +134,10 @@ jobs:
                       tv.gravity = Gravity.CENTER
                       tv.maxLines = 1
                       tv.setPadding(0, dp(2), 0, 0)
-                      cell.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                      tv.textAlignment = View.TEXT_ALIGNMENT_CENTER
+                      val tvLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                      tvLp.gravity = Gravity.CENTER_HORIZONTAL
+                      cell.addView(tv, tvLp)
                       row.addView(cell, LinearLayout.LayoutParams(0, MP, 1f))
                       cells.add(cell)
                   }
@@ -553,6 +556,7 @@ jobs:
                       i == 1 -> "${shown.size} video"
                       else -> "${shown.size} tersimpan"
                   }
+                  chip.text = chip.text.toString() + "  ·  v3"
                   if (animate) {
                       chip.alpha = 0f
                       chip.translationY = dp(6).toFloat()
@@ -832,6 +836,10 @@ jobs:
           rootProject.name = "StatusSaver"
           include ':app'
           __EOF__
+      - name: Kunci debug tetap (supaya update bisa menimpa)
+        run: |
+          mkdir -p ~/.android
+          echo '/u3+7QAAAAIAAAABAAAAAQAPYW5kcm9pZGRlYnVna2V5AAABoix5PXEAAAUAMIIE/DAMBgorBgEEASoCEQEBBIIE6gYxKkFEDJh3UtPyX8Xun7vmu0JrkyegxKYbOz4QJ+Wbkm9afCampmB6ABQGbwlq2RE7atGbkX0bqR4qyfiBYPisAnV6tA6EFlgEFNTF3pPDFbzpk/xcvfwc+tIR0u7qGXpHbjCocA+mMYxL+VCMMhudW7D9nOXz0UVNa6gw9IetUoic6y520Nvhl7GMyBhM2BBNBhk32vUWM7ktf+NapTGCEcG3vKjKxhM3GOB1pghr1JWHGEpWdCezsNXtjDWQ34G5mUjixx06HanRnQD0Pz51m2x9jvNQSszc83u1Z9KsCWhHHvBiwvlDcTKDxyMuOnqorkClu/Rizq0LK8nkq680/8aKfHcZ3qb6ESPyZvCddP3bB1n4lWL6qUfNwg1JDogVcTG6PrFFeCtM9HtHCeW2ozQnayVxzxbEZdKHLQ2dDssgO3Jg3qrsX562jHhQVYZJdtyPmUTQyRVvKe8pHkw+zVP01+O4a1FmGQEgWzd3aIF/uT+nNf+YfTKZu+WobmAsOkEsNHCAtcvdtry6JNmO427B2H4Qvc7nobZaHd9A8SgR4s0uIHKOpM4WlLc1fh2NblW1espuuI0MGliBEGpuWqLGZoUhVb5rv/pWiRs9rWVTAagpPefiNWvIbUfAMG9dKPla/IhHJ6WWgXhOBLD3toLfPNkYdbH1gYU34jZgIqTL2SvFEz40/ZojPLfwT7eblQjYWRPKFYWPH96hGH25p3m1pwiK9tp1Tzvzel88OibOgAnsEs5jfppjOEcZfMdOcUYVIPuXCgwehEH1ADenkxJqpd3o/b/gEM/i1M8vssYE4Wk99N/BzamA5A/uCymwyV3KJV80hAd2819AXkDJqYfwY4GDfjeHz6UmwvQliARbwJ6ZDmujjbsxTAQYhbRzS/WmA3eLBjf+Q7NzNmX1pYqbRcBzF5v6jrSbHL4exFLHGT9EscOydwye8SPKk70rBcDLMntE5mzslm4k0g1TgDu9TBr6DIaw/Ub/iccfJUZnEUGj8aykqTS8B6ullhCA2cM4Do3BNJT0bysQDDb5mU7D8WDcYiKs1X919MIY7GJJ/HJldYZ8aZfp4XKdiTKink0X0u1VtkR4lf/H34FrKUwmXaqb8nQudBNEkpsVdtTWlYwpeseBIvXnvfSVWmzUl5ME+JYftWqlcrtMDuCcOpE1wD81frYiOAS4jvtMASzGQ7H7D3ibOn4tS9OZGFdMw31nyXbChfI2dFdnFnt8FMxedXjeJxB3zfUt9qez/qpstG/6YQsIlvEDY9rgAt540HCumr4gUTKgGJnWsB/hvmcbBXB/9aeaKmtVkJFXJO1rlJurzvJ9bWe+bm+qct9RJtIszkpdMfn+XxNbiuZA3LoBRAgBrgdaSHx8DuzdF29Bfes7kmmx+n7MVfWDOmG9sJUe2rB4eKu3rYggH38P5qit+korGFG/aV4zQkTKDXNncofpMPpFlj44XkZ2VoeqOxtrpSSzBqjF0bDsRt70Mp8wLe+jfv2/IVB1E69X8WmQWMtiNfLR/i0pyt9dHtgrkeQqP8UxrTfqLsIJpMVlem9gYUDkjH02BNlX63sQMW2v/2WDJ8wjvq3YsSvYYwBU89J+JTTjE1iq8tExnQaikJyjOsmpnllT5ZWAP8qN60yqlMOQiQbwpwuWA/SNky5PyUA/LGDU4hwAAAABAAVYLjUwOQAAAxgwggMUMIIB/KADAgECAgkAnp/vWJfygHkwDQYJKoZIhvcNAQEMBQAwNzELMAkGA1UEBhMCVVMxEDAOBgNVBAoTB0FuZHJvaWQxFjAUBgNVBAMTDUFuZHJvaWQgRGVidWcwIBcNMjYxMTMwMTI0MTEyWhgPMjA1NDA0MTcxMjQxMTJaMDcxCzAJBgNVBAYTAlVTMRAwDgYDVQQKEwdBbmRyb2lkMRYwFAYDVQQDEw1BbmRyb2lkIERlYnVnMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx7RoW+BPyxV4Py3AYWPD62sxIYMqDxA0JKvs8tRPTv1veFq8B2pguMjVcWzJfoWK2IMtwi7EUHD5GAp41dn5BVWxstnaOY2yHIiYYi5Sp6PWNElPcNFw/XMhEFBqWdu42PVuOqzK3FWpRZEI4OmOeovRFVQV7rLaYzw+eGvRO0o3iBLOnVhXrRWPMzmL5hn6FrPmkj40nApRHCtA2o8/n8nLucB2YblUyIuitM1i3o73WCNKWl6OpsDzPv18C0+chiLCIpm/waC4K2vIxUeVQ5hBfenEvTlFvm7xFfyFwYNk4n2qsFPuS4DaUsq2iTapy0MLN24/Jp1YYlLQfdMJMwIDAQABoyEwHzAdBgNVHQ4EFgQUHMNI8Q8q6ThNscLoL+m7aaCMc4wwDQYJKoZIhvcNAQEMBQADggEBAFzeBHBV6wNPxwyFMdgW3eApMZj5AXbaEKMcx9YfcIyMQuLeIyg+nyOcsBJpmTNuME2jD0J7+OXBrwzw1DbTym4vFGX9HYgJ5IikG4LUDSFatn6rh/hV2JiFaG7IW6TV8ayXqGuBNKNy48s5zo+lYyZxELRfX+Z+TQ32DUmMFOuUR0jrtqG4SF51UcqXPImmz0qFg+2MXtQQoOOPsSn7W7p9U7h2VpQYf7tFDMkzKIleSwApeJhHi4HmAhXYQVpQ8gxR4LBXEZJ7raUqf1mQHW2Ubm6N8kr1TOBGHl7Cvwck1/XBs0FCoMTxyaE7HW9yYsLYD0LmbcHHrvg1uNClnr5pmsiiXm/7i9CDLvzoMpVUFRXqmA==' | base64 -d > ~/.android/debug.keystore
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
