@@ -47,7 +47,7 @@ jobs:
                   android:label="Status Saver"
                   android:icon="@mipmap/ic_launcher"
                   android:roundIcon="@mipmap/ic_launcher_round"
-                  android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
@@ -58,15 +58,182 @@ jobs:
           </manifest>
           __EOF__
           mkdir -p app/src/main/java/com/statussaver/app
+          cat > app/src/main/java/com/statussaver/app/GlassBar.kt <<'__EOF__'
+          package com.statussaver.app
+
+          import android.animation.ObjectAnimator
+          import android.animation.PropertyValuesHolder
+          import android.content.Context
+          import android.graphics.drawable.GradientDrawable
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.animation.DecelerateInterpolator
+          import android.view.animation.OvershootInterpolator
+          import android.widget.FrameLayout
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.TextView
+
+          private const val MP = ViewGroup.LayoutParams.MATCH_PARENT
+
+          /** Bar kaca dengan pil yang bisa digeser; pil membesar saat disentuh dan mengecil saat dilepas. */
+          class GlassBar(ctx: Context, tabs: List<Pair<Int, String>>) : FrameLayout(ctx) {
+              var onSelect: (Int, Int) -> Unit = { _, _ -> }
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private val pad = dp(6)
+              private val pill = View(ctx)
+              private val cells = ArrayList<View>()
+              private var tabW = 0f
+              private var current = 0
+              private var dragging = false
+
+              init {
+                  clipChildren = false
+                  clipToPadding = false
+                  background = GradientDrawable(
+                      GradientDrawable.Orientation.TOP_BOTTOM,
+                      intArrayOf(0x33FFFFFF, 0x12FFFFFF)
+                  ).apply {
+                      cornerRadius = dp(32).toFloat()
+                      setStroke(dp(1), 0x40FFFFFF)
+                  }
+                  pill.background = GradientDrawable(
+                      GradientDrawable.Orientation.TOP_BOTTOM,
+                      intArrayOf(0x66FFFFFF, 0x26FFFFFF)
+                  ).apply {
+                      cornerRadius = dp(25).toFloat()
+                      setStroke(dp(1), 0x99FFFFFF.toInt())
+                  }
+                  addView(pill, FrameLayout.LayoutParams(1, 1))
+
+                  val row = LinearLayout(ctx).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      clipChildren = false
+                  }
+                  val rowLp = FrameLayout.LayoutParams(MP, MP)
+                  rowLp.setMargins(pad, pad, pad, pad)
+                  addView(row, rowLp)
+
+                  for ((icon, label) in tabs) {
+                      val cell = LinearLayout(ctx).apply {
+                          orientation = LinearLayout.VERTICAL
+                          gravity = Gravity.CENTER
+                      }
+                      val iv = ImageView(ctx)
+                      iv.setImageResource(icon)
+                      cell.addView(iv, LinearLayout.LayoutParams(dp(22), dp(22)))
+                      val tv = TextView(ctx)
+                      tv.text = label
+                      tv.textSize = 10.5f
+                      tv.setTextColor(0xFFFFFFFF.toInt())
+                      tv.setPadding(0, dp(2), 0, 0)
+                      cell.addView(tv)
+                      row.addView(cell, LinearLayout.LayoutParams(0, MP, 1f))
+                      cells.add(cell)
+                  }
+                  paint(0)
+              }
+
+              private fun paint(sel: Int) {
+                  cells.forEachIndexed { i, c ->
+                      val on = i == sel
+                      c.animate()
+                          .alpha(if (on) 1f else 0.6f)
+                          .scaleX(if (on) 1.05f else 1f)
+                          .scaleY(if (on) 1.05f else 1f)
+                          .setDuration(250)
+                          .start()
+                  }
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+                  super.onSizeChanged(w, h, ow, oh)
+                  tabW = (w - 2 * pad) / cells.size.toFloat()
+                  val lp = FrameLayout.LayoutParams(tabW.toInt(), h - 2 * pad)
+                  lp.leftMargin = pad
+                  lp.topMargin = pad
+                  pill.layoutParams = lp
+                  pill.translationX = current * tabW
+              }
+
+              override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
+
+              override fun onTouchEvent(e: MotionEvent): Boolean {
+                  when (e.actionMasked) {
+                      MotionEvent.ACTION_DOWN -> {
+                          parent?.requestDisallowInterceptTouchEvent(true)
+                          dragging = true
+                          grow(true)
+                          follow(e.x)
+                      }
+                      MotionEvent.ACTION_MOVE -> if (dragging) follow(e.x)
+                      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                          dragging = false
+                          grow(false)
+                          pill.animate()
+                              .translationX(current * tabW)
+                              .setDuration(550)
+                              .setInterpolator(OvershootInterpolator(1.2f))
+                              .start()
+                      }
+                  }
+                  return true
+              }
+
+              private fun follow(x: Float) {
+                  val raw = x - pad - tabW / 2
+                  val max = tabW * (cells.size - 1)
+                  val t = when {
+                      raw < 0 -> raw * 0.35f
+                      raw > max -> max + (raw - max) * 0.35f
+                      else -> raw
+                  }
+                  pill.animate()
+                      .translationX(t)
+                      .setDuration(90)
+                      .setInterpolator(DecelerateInterpolator())
+                      .start()
+                  val n = Math.round(raw / tabW).coerceIn(0, cells.size - 1)
+                  if (n != current) {
+                      val d = if (n > current) 1 else -1
+                      current = n
+                      paint(n)
+                      onSelect(n, d)
+                  }
+              }
+
+              private fun grow(on: Boolean) {
+                  val a = ObjectAnimator.ofPropertyValuesHolder(
+                      pill,
+                      PropertyValuesHolder.ofFloat(View.SCALE_X, if (on) 1.42f else 1f),
+                      PropertyValuesHolder.ofFloat(View.SCALE_Y, if (on) 1.36f else 1f)
+                  )
+                  a.duration = 320
+                  a.interpolator = OvershootInterpolator(if (on) 2f else 1.6f)
+                  a.start()
+                  ObjectAnimator.ofInt(pill.background, "alpha", if (on) 255 else 190, if (on) 190 else 255)
+                      .setDuration(250).start()
+              }
+          }
+          __EOF__
+          mkdir -p app/src/main/java/com/statussaver/app
           cat > app/src/main/java/com/statussaver/app/MainActivity.kt <<'__EOF__'
           package com.statussaver.app
 
           import android.app.Activity
-          import android.app.AlertDialog
+          import android.content.ContentUris
           import android.content.ContentValues
           import android.content.Intent
           import android.graphics.Bitmap
           import android.graphics.BitmapFactory
+          import android.graphics.Color
+          import android.graphics.Outline
+          import android.graphics.drawable.ColorDrawable
+          import android.graphics.drawable.GradientDrawable
           import android.media.MediaMetadataRetriever
           import android.net.Uri
           import android.os.Bundle
@@ -76,59 +243,338 @@ jobs:
           import android.view.Gravity
           import android.view.View
           import android.view.ViewGroup
-          import android.widget.*
+          import android.view.ViewOutlineProvider
+          import android.view.animation.AccelerateInterpolator
+          import android.view.animation.OvershootInterpolator
+          import android.widget.AbsListView
+          import android.widget.BaseAdapter
+          import android.widget.FrameLayout
+          import android.widget.GridView
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.TextView
           import androidx.documentfile.provider.DocumentFile
           import java.util.concurrent.Executors
 
+          private const val MP = ViewGroup.LayoutParams.MATCH_PARENT
+          private const val WC = ViewGroup.LayoutParams.WRAP_CONTENT
+
+          class Item(val uri: Uri, val video: Boolean, val saved: Boolean, val name: String, val mime: String)
+
           class MainActivity : Activity() {
-              private val files = mutableListOf<DocumentFile>()
+              private val statuses = ArrayList<Item>()
+              private val savedItems = ArrayList<Item>()
+              private val shown = ArrayList<Item>()
               private val pool = Executors.newFixedThreadPool(3)
-              private lateinit var adapter: BaseAdapter
-              private lateinit var info: TextView
               private val req = 42
+
+              private var tab = 0
+              private var entering = false
+              private var leaving = false
+              private var pending = 0
+              private var dirN = 1
+              private var hasFolder = false
+              private var tileSize = 0
+              private var chosen: Item? = null
+
+              private lateinit var grid: GridView
+              private lateinit var chip: TextView
+              private lateinit var adapter: BaseAdapter
+              private lateinit var toast: TextView
+              private lateinit var overlay: FrameLayout
+              private lateinit var sheet: LinearLayout
+              private lateinit var btnSave: TextView
+              private lateinit var divider: View
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun glass(radius: Int, top: Int = 0x2EFFFFFF, bottom: Int = 0x0FFFFFFF) =
+                  GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
+                      cornerRadius = dp(radius).toFloat()
+                      setStroke(dp(1), 0x40FFFFFF)
+                  }
 
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
-                  val pad = (16 * resources.displayMetrics.density).toInt()
-                  val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad * 2, pad, pad) }
-                  root.addView(TextView(this).apply { text = "Status Saver"; textSize = 24f })
-                  val row = LinearLayout(this)
-                  row.addView(Button(this).apply { text = "Pilih Folder Status"; setOnClickListener { pick() } })
-                  row.addView(Button(this).apply { text = "Refresh"; setOnClickListener { load() } })
-                  root.addView(row)
-                  info = TextView(this).apply {
-                      text = "1. Buka WhatsApp & lihat status dulu.\n2. Tekan \"Pilih Folder Status\", lalu \"Gunakan folder ini\".\n3. Ketuk status untuk menyimpan."
-                      setPadding(0, pad, 0, pad)
-                  }
-                  root.addView(info)
-                  val size = resources.displayMetrics.widthPixels / 3 - pad
+                  window.setBackgroundDrawable(
+                      GradientDrawable(
+                          GradientDrawable.Orientation.TL_BR,
+                          intArrayOf(0xFF2A2A2E.toInt(), 0xFF0B0B0C.toInt(), 0xFF161619.toInt())
+                      )
+                  )
+                  window.statusBarColor = Color.TRANSPARENT
+                  window.navigationBarColor = Color.TRANSPARENT
+
+                  tileSize = (resources.displayMetrics.widthPixels - dp(28) - dp(16)) / 3
+
+                  val root = FrameLayout(this)
+                  root.clipChildren = false
+                  root.clipToPadding = false
+
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.clipChildren = false
+                  root.addView(col, FrameLayout.LayoutParams(MP, MP))
+
+                  // Header
+                  val header = LinearLayout(this)
+                  header.orientation = LinearLayout.HORIZONTAL
+                  header.gravity = Gravity.CENTER_VERTICAL
+                  header.setPadding(dp(18), dp(20), dp(18), dp(4))
+                  val title = TextView(this)
+                  title.text = "Status Saver"
+                  title.textSize = 30f
+                  title.setTextColor(Color.WHITE)
+                  title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                  header.addView(title, LinearLayout.LayoutParams(0, WC, 1f))
+                  header.addView(glassButton(R.drawable.ic_folder) { pick() })
+                  header.addView(glassButton(R.drawable.ic_refresh) { load() })
+                  col.addView(header)
+
+                  chip = TextView(this)
+                  chip.textSize = 12.5f
+                  chip.setTextColor(Color.WHITE)
+                  chip.setPadding(dp(12), dp(6), dp(12), dp(6))
+                  chip.background = glass(14)
+                  val chipLp = LinearLayout.LayoutParams(WC, WC)
+                  chipLp.setMargins(dp(18), dp(8), 0, 0)
+                  col.addView(chip, chipLp)
+
+                  // Grid
+                  grid = GridView(this)
+                  grid.numColumns = 3
+                  grid.horizontalSpacing = dp(8)
+                  grid.verticalSpacing = dp(8)
+                  grid.setPadding(dp(14), dp(10), dp(14), dp(110))
+                  grid.clipToPadding = false
+                  grid.setSelector(ColorDrawable(Color.TRANSPARENT))
+                  grid.isVerticalScrollBarEnabled = false
+                  grid.overScrollMode = View.OVER_SCROLL_NEVER
                   adapter = object : BaseAdapter() {
-                      override fun getCount() = files.size
-                      override fun getItem(p: Int) = files[p]
+                      override fun getCount() = shown.size
+                      override fun getItem(p: Int) = shown[p]
                       override fun getItemId(p: Int) = p.toLong()
-                      override fun getView(p: Int, cv: View?, parent: ViewGroup?): View {
-                          val iv = (cv as? ImageView) ?: ImageView(this@MainActivity).apply {
-                              scaleType = ImageView.ScaleType.CENTER_CROP
-                              layoutParams = AbsListView.LayoutParams(size, size)
-                          }
-                          val f = files[p]
-                          iv.tag = f.uri
-                          iv.setImageDrawable(null)
-                          iv.setBackgroundColor(0xFFDDDDDD.toInt())
-                          pool.execute {
-                              val bmp = thumb(f)
-                              runOnUiThread { if (iv.tag == f.uri) iv.setImageBitmap(bmp) }
-                          }
-                          return iv
-                      }
+                      override fun getView(p: Int, cv: View?, parent: ViewGroup?): View = bindTile(p, cv)
                   }
-                  root.addView(GridView(this).apply {
-                      numColumns = 3; adapter = this@MainActivity.adapter
-                      setOnItemClickListener { _, _, pos, _ -> menu(files[pos]) }
-                  }, LinearLayout.LayoutParams(-1, 0, 1f))
+                  grid.adapter = adapter
+                  grid.setOnItemClickListener { _, _, pos, _ -> showSheet(shown[pos]) }
+                  col.addView(grid, LinearLayout.LayoutParams(MP, 0, 1f))
+
+                  // Bar kaca dengan pil geser
+                  val bar = GlassBar(
+                      this,
+                      listOf(
+                          R.drawable.ic_photo to "Foto",
+                          R.drawable.ic_video to "Video",
+                          R.drawable.ic_download to "Tersimpan"
+                      )
+                  )
+                  bar.onSelect = { i, d -> switchTab(i, d) }
+                  val barLp = FrameLayout.LayoutParams(MP, dp(64), Gravity.BOTTOM)
+                  barLp.setMargins(dp(18), 0, dp(18), dp(22))
+                  root.addView(bar, barLp)
+
+                  // Toast kaca
+                  toast = TextView(this)
+                  toast.textSize = 12.5f
+                  toast.setTextColor(Color.WHITE)
+                  toast.setPadding(dp(18), dp(10), dp(18), dp(10))
+                  toast.background = glass(20, 0x55FFFFFF, 0x22FFFFFF)
+                  toast.alpha = 0f
+                  val tLp = FrameLayout.LayoutParams(WC, WC, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                  tLp.topMargin = dp(16)
+                  root.addView(toast, tLp)
+
+                  // Menu Simpan / Lihat
+                  overlay = FrameLayout(this)
+                  overlay.setBackgroundColor(0x73000000)
+                  overlay.visibility = View.GONE
+                  overlay.setOnClickListener { hideSheet() }
+                  sheet = LinearLayout(this)
+                  sheet.orientation = LinearLayout.VERTICAL
+                  sheet.background = glass(24, 0x55FFFFFF, 0x22FFFFFF)
+                  btnSave = sheetButton("Simpan") { chosen?.let { save(it) }; hideSheet() }
+                  divider = View(this)
+                  divider.setBackgroundColor(0x26FFFFFF)
+                  val btnView = sheetButton("Lihat") { chosen?.let { open(it) }; hideSheet() }
+                  sheet.addView(btnSave)
+                  sheet.addView(divider, LinearLayout.LayoutParams(MP, 1))
+                  sheet.addView(btnView)
+                  overlay.addView(sheet, FrameLayout.LayoutParams(dp(240), WC, Gravity.CENTER))
+                  root.addView(overlay, FrameLayout.LayoutParams(MP, MP))
+
                   setContentView(root)
                   load()
               }
+
+              // ---------- UI helpers ----------
+
+              private fun glassButton(icon: Int, onClick: () -> Unit): ImageView {
+                  val iv = ImageView(this)
+                  iv.setImageResource(icon)
+                  iv.setPadding(dp(10), dp(10), dp(10), dp(10))
+                  iv.background = glass(20)
+                  iv.setOnClickListener { onClick() }
+                  iv.setOnTouchListener { v, e ->
+                      when (e.actionMasked) {
+                          android.view.MotionEvent.ACTION_DOWN ->
+                              v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(120).start()
+                          android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                              v.animate().scaleX(1f).scaleY(1f).setDuration(350)
+                                  .setInterpolator(OvershootInterpolator(3f)).start()
+                      }
+                      false
+                  }
+                  val lp = LinearLayout.LayoutParams(dp(40), dp(40))
+                  lp.leftMargin = dp(8)
+                  iv.layoutParams = lp
+                  return iv
+              }
+
+              private fun sheetButton(label: String, onClick: () -> Unit): TextView {
+                  val tv = TextView(this)
+                  tv.text = label
+                  tv.textSize = 16f
+                  tv.setTextColor(Color.WHITE)
+                  tv.gravity = Gravity.CENTER
+                  tv.setPadding(0, dp(16), 0, dp(16))
+                  tv.setOnClickListener { onClick() }
+                  return tv
+              }
+
+              private fun makeTile(): FrameLayout {
+                  val tile = FrameLayout(this)
+                  tile.layoutParams = AbsListView.LayoutParams(tileSize, tileSize)
+                  tile.setBackgroundColor(0xFF2A2A2E.toInt())
+                  tile.clipToOutline = true
+                  tile.outlineProvider = object : ViewOutlineProvider() {
+                      override fun getOutline(view: View, outline: Outline) {
+                          outline.setRoundRect(0, 0, view.width, view.height, dp(16).toFloat())
+                      }
+                  }
+                  val img = ImageView(this)
+                  img.scaleType = ImageView.ScaleType.CENTER_CROP
+                  tile.addView(img, FrameLayout.LayoutParams(MP, MP))
+                  val badge = ImageView(this)
+                  val bLp = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.END or Gravity.BOTTOM)
+                  bLp.setMargins(0, 0, dp(6), dp(6))
+                  tile.addView(badge, bLp)
+                  return tile
+              }
+
+              private fun bindTile(p: Int, cv: View?): View {
+                  val item = shown[p]
+                  val tile = (cv as? FrameLayout) ?: makeTile()
+                  val img = tile.getChildAt(0) as ImageView
+                  val badge = tile.getChildAt(1) as ImageView
+                  tile.animate().cancel()
+                  tile.alpha = 1f
+                  tile.translationX = 0f
+                  tile.scaleX = 1f
+                  tile.scaleY = 1f
+                  img.setImageDrawable(null)
+                  img.tag = item.uri
+                  badge.visibility = View.VISIBLE
+                  when {
+                      item.saved -> badge.setImageResource(R.drawable.ic_check)
+                      item.video -> badge.setImageResource(R.drawable.ic_play)
+                      else -> badge.visibility = View.GONE
+                  }
+                  pool.execute {
+                      val bmp = thumb(item)
+                      runOnUiThread { if (img.tag == item.uri) img.setImageBitmap(bmp) }
+                  }
+                  if (entering) {
+                      tile.alpha = 0f
+                      tile.translationX = dirN * dp(30).toFloat()
+                      tile.scaleX = 0.88f
+                      tile.scaleY = 0.88f
+                      tile.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
+                          .setStartDelay(p.coerceAtMost(11) * 55L)
+                          .setDuration(480)
+                          .setInterpolator(OvershootInterpolator(1.1f))
+                          .start()
+                  }
+                  return tile
+              }
+
+              // ---------- Tab ----------
+
+              private fun switchTab(i: Int, dir: Int) {
+                  pending = i
+                  dirN = dir
+                  if (leaving) return
+                  leaving = true
+                  grid.animate().alpha(0f).translationX(-dir * dp(22).toFloat())
+                      .setDuration(150).setInterpolator(AccelerateInterpolator())
+                      .withEndAction {
+                          leaving = false
+                          applyTab(pending, true)
+                          grid.translationX = 0f
+                          grid.alpha = 1f
+                      }.start()
+              }
+
+              private fun applyTab(i: Int, animate: Boolean) {
+                  tab = i
+                  shown.clear()
+                  when (i) {
+                      0 -> shown.addAll(statuses.filter { !it.video })
+                      1 -> shown.addAll(statuses.filter { it.video })
+                      else -> shown.addAll(savedItems)
+                  }
+                  chip.text = when {
+                      i < 2 && !hasFolder -> "Ketuk ikon folder untuk memilih folder status"
+                      i == 0 -> "${shown.size} foto"
+                      i == 1 -> "${shown.size} video"
+                      else -> "${shown.size} tersimpan"
+                  }
+                  if (animate) {
+                      chip.alpha = 0f
+                      chip.translationY = dp(6).toFloat()
+                      chip.animate().alpha(1f).translationY(0f).setDuration(350).start()
+                  }
+                  entering = animate
+                  grid.setSelection(0)
+                  adapter.notifyDataSetChanged()
+                  grid.postDelayed({ entering = false }, 900)
+              }
+
+              // ---------- Sheet & toast ----------
+
+              private fun showSheet(item: Item) {
+                  chosen = item
+                  btnSave.visibility = if (item.saved) View.GONE else View.VISIBLE
+                  divider.visibility = if (item.saved) View.GONE else View.VISIBLE
+                  overlay.visibility = View.VISIBLE
+                  overlay.alpha = 0f
+                  overlay.animate().alpha(1f).setDuration(200).start()
+                  sheet.scaleX = 0.85f
+                  sheet.scaleY = 0.85f
+                  sheet.animate().scaleX(1f).scaleY(1f).setDuration(400)
+                      .setInterpolator(OvershootInterpolator(2f)).start()
+              }
+
+              private fun hideSheet() {
+                  overlay.animate().alpha(0f).setDuration(150)
+                      .withEndAction { overlay.visibility = View.GONE }.start()
+              }
+
+              override fun onBackPressed() {
+                  if (overlay.visibility == View.VISIBLE) hideSheet() else super.onBackPressed()
+              }
+
+              private fun showToast(msg: String) {
+                  toast.text = msg
+                  toast.animate().cancel()
+                  toast.translationY = -dp(20).toFloat()
+                  toast.animate().alpha(1f).translationY(0f).setDuration(350)
+                      .setInterpolator(OvershootInterpolator()).withEndAction {
+                          toast.postDelayed({ toast.animate().alpha(0f).setDuration(300).start() }, 1500)
+                      }.start()
+              }
+
+              // ---------- Data ----------
 
               private fun pick() {
                   val initial = Uri.parse("content://com.android.externalstorage.documents/document/primary%3AAndroid%2Fmedia%2Fcom.whatsapp%2FWhatsApp%2FMedia%2F.Statuses")
@@ -150,54 +596,123 @@ jobs:
               }
 
               private fun load() {
-                  val s = getSharedPreferences("p", 0).getString("tree", null) ?: return
-                  val dir = try { DocumentFile.fromTreeUri(this, Uri.parse(s)) } catch (e: Exception) { null }
-                  files.clear()
-                  dir?.listFiles()
-                      ?.filter { it.type?.startsWith("image") == true || it.type?.startsWith("video") == true }
-                      ?.sortedByDescending { it.lastModified() }
-                      ?.let { files.addAll(it) }
-                  info.text = if (files.isEmpty()) "Tidak ada status ditemukan. Pastikan folder yang dipilih adalah .Statuses." else "${files.size} status ditemukan"
-                  adapter.notifyDataSetChanged()
+                  val s = getSharedPreferences("p", 0).getString("tree", null)
+                  statuses.clear()
+                  hasFolder = s != null
+                  if (s != null) {
+                      val dir = try { DocumentFile.fromTreeUri(this, Uri.parse(s)) } catch (e: Exception) { null }
+                      dir?.listFiles()
+                          ?.filter { it.type?.startsWith("image") == true || it.type?.startsWith("video") == true }
+                          ?.sortedByDescending { it.lastModified() }
+                          ?.forEach {
+                              statuses.add(Item(it.uri, it.type?.startsWith("video") == true, false, it.name ?: "status", it.type ?: ""))
+                          }
+                  }
+                  loadSaved()
+                  applyTab(tab, true)
               }
 
-              private fun thumb(f: DocumentFile): Bitmap? = try {
-                  if (f.type?.startsWith("video") == true) {
+              private fun loadSaved() {
+                  savedItems.clear()
+                  queryDir(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, "Pictures/StatusSaver/")
+                  queryDir(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, "Movies/StatusSaver/")
+              }
+
+              private fun queryDir(base: Uri, video: Boolean, path: String) {
+                  try {
+                      contentResolver.query(
+                          base,
+                          arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                          MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                          arrayOf(path + "%"),
+                          MediaStore.MediaColumns.DATE_ADDED + " DESC"
+                      )?.use { c ->
+                          while (c.moveToNext()) {
+                              savedItems.add(Item(ContentUris.withAppendedId(base, c.getLong(0)), video, true, c.getString(1) ?: "", ""))
+                          }
+                      }
+                  } catch (e: Exception) {
+                  }
+              }
+
+              private fun thumb(f: Item): Bitmap? = try {
+                  if (f.video) {
                       val r = MediaMetadataRetriever()
-                      r.setDataSource(this, f.uri)
-                      val b = r.frameAtTime; r.release(); b
+                      try {
+                          r.setDataSource(this, f.uri)
+                          r.frameAtTime
+                      } finally {
+                          r.release()
+                      }
                   } else {
-                      val o = BitmapFactory.Options().apply { inSampleSize = 4 }
+                      val o = BitmapFactory.Options()
+                      o.inSampleSize = 4
                       contentResolver.openInputStream(f.uri)?.use { BitmapFactory.decodeStream(it, null, o) }
                   }
-              } catch (e: Exception) { null }
-
-              private fun menu(f: DocumentFile) {
-                  AlertDialog.Builder(this).setItems(arrayOf("Simpan", "Lihat")) { _, w ->
-                      if (w == 0) save(f) else startActivity(Intent(Intent.ACTION_VIEW).apply {
-                          setDataAndType(f.uri, f.type); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                      })
-                  }.show()
+              } catch (e: Exception) {
+                  null
               }
 
-              private fun save(f: DocumentFile) {
-                  val video = f.type?.startsWith("video") == true
-                  val cv = ContentValues().apply {
-                      put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
-                      put(MediaStore.MediaColumns.MIME_TYPE, f.type)
-                      put(MediaStore.MediaColumns.RELATIVE_PATH,
-                          (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/StatusSaver")
+              private fun open(f: Item) {
+                  val type = contentResolver.getType(f.uri) ?: f.mime
+                  try {
+                      startActivity(Intent(Intent.ACTION_VIEW).apply {
+                          setDataAndType(f.uri, type)
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      })
+                  } catch (e: Exception) {
+                      showToast("Tidak ada aplikasi untuk membuka")
                   }
-                  val col = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+              }
+
+              private fun save(f: Item) {
+                  val cv = ContentValues()
+                  cv.put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
+                  cv.put(MediaStore.MediaColumns.MIME_TYPE, f.mime)
+                  cv.put(
+                      MediaStore.MediaColumns.RELATIVE_PATH,
+                      (if (f.video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/StatusSaver"
+                  )
+                  val col = if (f.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                   try {
                       val out = contentResolver.insert(col, cv)!!
-                      contentResolver.openInputStream(f.uri)!!.use { i -> contentResolver.openOutputStream(out)!!.use { o -> i.copyTo(o) } }
-                      Toast.makeText(this, "Tersimpan di galeri (StatusSaver)", Toast.LENGTH_SHORT).show()
+                      contentResolver.openInputStream(f.uri)!!.use { i ->
+                          contentResolver.openOutputStream(out)!!.use { o -> i.copyTo(o) }
+                      }
+                      showToast("Tersimpan di galeri")
+                      loadSaved()
+                      if (tab == 2) applyTab(2, false)
                   } catch (e: Exception) {
-                      Toast.makeText(this, "Gagal menyimpan", Toast.LENGTH_SHORT).show()
+                      showToast("Gagal menyimpan")
                   }
               }
           }
+          __EOF__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_check.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5,12.5l4.5,4.5L19,7.5"/>
+          </vector>
+          __EOF__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_download.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,4v11"/>
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M7.5,11L12,15.5L16.5,11"/>
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5,19h14"/>
+          </vector>
+          __EOF__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_folder.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M3,7a2,2 0 0 1 2,-2h4l2,2h8a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2H5a2,2 0 0 1 -2,-2z"/>
+          </vector>
           __EOF__
           mkdir -p app/src/main/res/drawable
           cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'__EOF__'
@@ -215,6 +730,42 @@ jobs:
                   android:strokeLineJoin="round" android:pathData="M54,43L54,64"/>
               <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round"
                   android:strokeLineJoin="round" android:pathData="M45,56L54,65L63,56"/>
+          </vector>
+          __EOF__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_photo.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M6,4h12a3,3 0 0 1 3,3v10a3,3 0 0 1 -3,3H6a3,3 0 0 1 -3,-3V7a3,3 0 0 1 3,-3z"/>
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M7.4,10a1.6,1.6 0 1 0 3.2,0a1.6,1.6 0 1 0 -3.2,0"/>
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4,18l5,-5 4,4 3,-3 4,4"/>
+          </vector>
+          __EOF__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_play.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFF" android:pathData="M8,5.5v13l11,-6.5z"/>
+          </vector>
+          __EOF__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_refresh.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20,11a8,8 0 1 0 -2.3,5.7"/>
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20,4v7h-7"/>
+          </vector>
+          __EOF__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_video.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M6,5h12a3,3 0 0 1 3,3v8a3,3 0 0 1 -3,3H6a3,3 0 0 1 -3,-3V8a3,3 0 0 1 3,-3z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M10.5,9.5v5l4.2,-2.5z"/>
           </vector>
           __EOF__
           mkdir -p app/src/main/res/mipmap-anydpi-v26
