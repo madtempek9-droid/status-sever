@@ -81,7 +81,6 @@ jobs:
 
           private const val MP = ViewGroup.LayoutParams.MATCH_PARENT
 
-          /** Bar kaca dengan pil yang bisa digeser; pil membesar saat disentuh dan mengecil saat dilepas. */
           class GlassBar(ctx: Context, tabs: List<Pair<Int, String>>) : FrameLayout(ctx) {
               var onSelect: (Int, Int) -> Unit = { _, _ -> }
 
@@ -97,19 +96,24 @@ jobs:
               init {
                   clipChildren = false
                   clipToPadding = false
+                  
+                  // EFEK BAYANGAN MELAYANG (ELEVATION)
+                  elevation = dp(12).toFloat()
+                  
+                  // WARNA KACA LEBIH TERANG & BORDER LEBIH JELAS
                   background = GradientDrawable(
                       GradientDrawable.Orientation.TOP_BOTTOM,
-                      intArrayOf(0x33FFFFFF, 0x12FFFFFF)
+                      intArrayOf(0x55FFFFFF, 0x15FFFFFF)
                   ).apply {
                       cornerRadius = dp(32).toFloat()
-                      setStroke(dp(1), 0x40FFFFFF)
+                      setStroke(dp(1), 0x80FFFFFF.toInt())
                   }
                   pill.background = GradientDrawable(
                       GradientDrawable.Orientation.TOP_BOTTOM,
-                      intArrayOf(0x70FFFFFF, 0x30FFFFFF)
+                      intArrayOf(0xBBFFFFFF.toInt(), 0x55FFFFFF)
                   ).apply {
                       cornerRadius = dp(25).toFloat()
-                      setStroke(dp(1), 0x99FFFFFF.toInt())
+                      setStroke(dp(1), 0xCCFFFFFF.toInt())
                   }
                   addView(pill, FrameLayout.LayoutParams(1, 1))
 
@@ -279,7 +283,6 @@ jobs:
           private const val MP = ViewGroup.LayoutParams.MATCH_PARENT
           private const val WC = ViewGroup.LayoutParams.WRAP_CONTENT
 
-          /** Kotak yang selalu persegi, ukurannya mengikuti lebar kolom (bebas DPI). */
           class SquareFrame(ctx: Context) : FrameLayout(ctx) {
               override fun onMeasure(ws: Int, hs: Int) {
                   val w = View.MeasureSpec.getSize(ws)
@@ -316,18 +319,20 @@ jobs:
 
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-              private fun glass(radius: Int, top: Int = 0x2EFFFFFF, bottom: Int = 0x0FFFFFFF) =
+              private fun glass(radius: Int, top: Int = 0x55FFFFFF, bottom: Int = 0x15FFFFFF) =
                   GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
                       cornerRadius = dp(radius).toFloat()
-                      setStroke(dp(1), 0x40FFFFFF)
+                      setStroke(dp(1), 0x80FFFFFF.toInt())
                   }
 
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
+                  
+                  // BACKGROUND GRADASI LEBIH BERWARNA AGAR EFEK KACA TERLIHAT
                   window.setBackgroundDrawable(
                       GradientDrawable(
                           GradientDrawable.Orientation.TL_BR,
-                          intArrayOf(0xFF2A2A2E.toInt(), 0xFF0B0B0C.toInt(), 0xFF161619.toInt())
+                          intArrayOf(0xFF1A1A2E.toInt(), 0xFF0F0F12.toInt(), 0xFF16213E.toInt())
                       )
                   )
                   window.statusBarColor = Color.TRANSPARENT
@@ -362,6 +367,7 @@ jobs:
                   chip.setTextColor(Color.WHITE)
                   chip.setPadding(dp(12), dp(6), dp(12), dp(6))
                   chip.background = glass(14)
+                  chip.elevation = dp(4).toFloat() // Bayangan pada chip
                   val chipLp = LinearLayout.LayoutParams(WC, WC)
                   chipLp.setMargins(dp(18), dp(8), 0, 0)
                   col.addView(chip, chipLp)
@@ -408,7 +414,8 @@ jobs:
                   toast.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
                   toast.setTextColor(Color.WHITE)
                   toast.setPadding(dp(18), dp(10), dp(18), dp(10))
-                  toast.background = glass(20, 0x55FFFFFF, 0x22FFFFFF)
+                  toast.background = glass(20, 0x88FFFFFF.toInt(), 0x44FFFFFF)
+                  toast.elevation = dp(8).toFloat()
                   toast.alpha = 0f
                   val tLp = FrameLayout.LayoutParams(WC, WC, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
                   tLp.topMargin = dp(16)
@@ -421,7 +428,8 @@ jobs:
                   overlay.setOnClickListener { hideSheet() }
                   sheet = LinearLayout(this)
                   sheet.orientation = LinearLayout.VERTICAL
-                  sheet.background = glass(24, 0x55FFFFFF, 0x22FFFFFF)
+                  sheet.background = glass(24, 0x88FFFFFF.toInt(), 0x44FFFFFF)
+                  sheet.elevation = dp(12).toFloat()
                   btnSave = sheetButton("Simpan") { chosen?.let { save(it) }; hideSheet() }
                   divider = View(this)
                   divider.setBackgroundColor(0x26FFFFFF)
@@ -443,6 +451,7 @@ jobs:
                   iv.setImageResource(icon)
                   iv.setPadding(dp(10), dp(10), dp(10), dp(10))
                   iv.background = glass(20)
+                  iv.elevation = dp(4).toFloat() // Tombol header melayang
                   iv.setOnClickListener { onClick() }
                   iv.setOnTouchListener { v, e ->
                       when (e.actionMasked) {
@@ -558,7 +567,9 @@ jobs:
                       i == 1 -> "${shown.size} video"
                       else -> "${shown.size} tersimpan"
                   }
-                  chip.text = chip.text.toString() + "  ·  v3"
+                  
+                  // BARIS "v3" SUDAH DIHAPUS DARI SINI
+                  
                   if (animate) {
                       chip.alpha = 0f
                       chip.translationY = dp(6).toFloat()
@@ -848,9 +859,9 @@ jobs:
         with: { gradle-version: 8.7 }
       - run: gradle assembleDebug
       - name: Ganti nama APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk StatusSaver-v3.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk StatusSaver-v4.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3-build-${{ github.run_number }}
-          name: Status Saver v3 (build ${{ github.run_number }})
-          files: StatusSaver-v3.apk
+          tag_name: v4-build-${{ github.run_number }}
+          name: Status Saver v4 (build ${{ github.run_number }})
+          files: StatusSaver-v4.apk
